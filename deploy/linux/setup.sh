@@ -5,8 +5,9 @@
 set -euo pipefail
 
 DOMAIN="${1:-wordcard.lab}"
-REPO_URL="https://github.com/tt22279738/wordcard.git"
-SRC_DIR="/opt/wordcard"
+REPO_URL="${REPO_URL:-https://github.com/tt22279738/wordcard.git}"
+# 設定 WORDCARD_SRC 時直接用該資料夾的檔案（CI 測試用），不從 GitHub 下載
+SRC_DIR="${WORDCARD_SRC:-/opt/wordcard}"
 WEB_ROOT="/var/www/wordcard"
 SSL_DIR="/etc/ssl/wordcard"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -21,7 +22,9 @@ apt-get update
 apt-get install -y nginx git ufw openssl open-vm-tools
 
 echo "==> 2. 下載字卡程式到 $SRC_DIR"
-if [[ -d "$SRC_DIR/.git" ]]; then
+if [[ -n "${WORDCARD_SRC:-}" ]]; then
+  echo "使用本機檔案：$WORDCARD_SRC"
+elif [[ -d "$SRC_DIR/.git" ]]; then
   git -C "$SRC_DIR" pull --ff-only
 else
   git clone --depth 1 "$REPO_URL" "$SRC_DIR"
@@ -62,6 +65,7 @@ ufw status verbose
 echo "==> 7. 安裝自動更新與健康檢查排程"
 install -m 755 "$SCRIPT_DIR/update.sh" /usr/local/bin/wordcard-update
 install -m 755 "$SCRIPT_DIR/healthcheck.sh" /usr/local/bin/wordcard-healthcheck
+install -m 755 "$SCRIPT_DIR/verify.sh" /usr/local/bin/wordcard-verify
 cat > /etc/cron.d/wordcard <<CRON
 # 每天凌晨 3 點從 GitHub 拉最新版
 0 3 * * * root /usr/local/bin/wordcard-update >> /var/log/wordcard-update.log 2>&1
@@ -73,4 +77,5 @@ IP="$(hostname -I | awk '{print $1}')"
 echo
 echo "完成！請在電腦的 hosts 檔加入：$IP  $DOMAIN"
 echo "然後用瀏覽器開啟 https://$DOMAIN （自簽憑證需按「繼續前往」）"
+echo "可隨時執行 sudo wordcard-verify $DOMAIN 檢查部署狀態"
 echo "建議到 Firebase Console → Authentication → Settings → 授權網域 加入 $DOMAIN"

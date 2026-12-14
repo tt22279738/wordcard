@@ -20,6 +20,7 @@ fi
 mkdir -p "$BACKUP_DIR"
 tar -czf "$BACKUP_DIR/wordcard-$(date +%Y%m%d-%H%M%S).tar.gz" -C "$WEB_ROOT" .
 # 只保留最近 7 份備份
+# shellcheck disable=SC2012 # 檔名由本腳本產生，不含特殊字元
 ls -1t "$BACKUP_DIR"/wordcard-*.tar.gz | tail -n +8 | xargs -r rm -f
 
 cp "$SRC_DIR"/{index.html,app.js,style.css,manifest.json} "$WEB_ROOT"/

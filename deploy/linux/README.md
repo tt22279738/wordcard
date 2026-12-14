@@ -6,6 +6,7 @@
 | `wordcard.conf` | nginx 站台設定（HTTP→HTTPS、gzip、安全性標頭、`/healthz`） |
 | `update.sh` | 從 GitHub 拉新版，更新前自動備份，保留 7 份 |
 | `healthcheck.sh` | 每 5 分鐘檢查網站，掛掉就重啟 nginx 並寫入 syslog |
+| `verify.sh` | 部署後檢查 20 多項：檔案、nginx、HTTP/HTTPS、憑證、ufw、排程 |
 
 ## 安裝
 
@@ -25,6 +26,14 @@ sudo bash setup.sh wordcard.lab
 開啟 `https://wordcard.lab`，自簽憑證會跳警告，按「進階 → 繼續前往」。
 
 > **Firebase 設定**：建議到 Firebase Console → Authentication → Settings → 授權網域 加入 `wordcard.lab`。目前的 Email／密碼登入通常不受影響，但之後若加上 Google 登入等第三方登入，就一定要加。
+
+## 部署後檢查
+
+```bash
+sudo wordcard-verify wordcard.lab     # setup.sh 會安裝這個指令
+```
+
+每一項都會顯示「通過」或「失敗」，最後統計結果，很適合截圖放進報告。
 
 ## 常用指令（報告可截圖）
 

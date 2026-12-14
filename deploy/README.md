@@ -35,9 +35,30 @@
 
 字卡是純前端靜態網頁，資料存在 Firebase，所以伺服器只需要提供 4 個檔案（`index.html`、`app.js`、`style.css`、`manifest.json`），不需要資料庫。使用者的瀏覽器仍會直接連 Firebase，因此內網要能透過 NAT 上網。
 
+## 自動檢測（GitHub Actions）
+
+每次推送或開 PR，[`.github/workflows/deploy-checks.yml`](../.github/workflows/deploy-checks.yml) 會自動跑三組檢測，結果在 GitHub 的 **Actions** 頁籤：
+
+| 檢測 | 內容 |
+|---|---|
+| 靜態檢查 | ShellCheck 檢查腳本、cfn-lint 檢查 AWS 範本、Python 單元測試、`cisco/check_cisco.py` 檢查 VLAN／ACL／IP 規劃是否一致 |
+| Linux 實機部署 | 在 GitHub 的 Ubuntu 24.04 機器上真的跑 `setup.sh`，再用 `verify.sh` 逐項驗證 |
+| Docker | 建置映像、啟動容器、等健康檢查通過，再用 curl 檢查每個檔案 |
+
+本機也可以手動跑：
+
+```bash
+python3 deploy/cisco/check_cisco.py                  # Cisco 設定檢查
+python3 -m unittest deploy/ops/test_log_report.py    # Python 測試
+sudo wordcard-verify wordcard.lab                    # 在伺服器上檢查部署
+```
+
+Packet Tracer 本身無法自動化，`check_cisco.py` 只檢查設定檔前後一致；實際連線請依 [cisco/README.md](cisco/README.md) 的驗證表手動測試。
+
 ## 報告可以寫的重點
 
 1. **架構**：為什麼伺服器放 VLAN 20、使用者放 VLAN 10（隔離、ACL 控管）。
 2. **安全**：網路層 ACL + 主機層 ufw 雙重防火牆；HTTPS；交換器 port-security、SSH 取代 Telnet。
-3. **維運**：cron 自動更新與備份、健康檢查自動重啟、vSphere 快照還原、CloudWatch 警報、Python 流量異常偵測。
-4. **示範影片／截圖**：見各資料夾 README 裡的「驗證」表格。
+3. **自動化與檢測**：GitHub Actions 每次修改都自動部署到乾淨的 Ubuntu 並驗證（CI）。
+4. **維運**：cron 自動更新與備份、健康檢查自動重啟、vSphere 快照還原、CloudWatch 警報、Python 流量異常偵測。
+5. **示範影片／截圖**：見各資料夾 README 裡的「驗證」表格。
