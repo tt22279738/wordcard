@@ -6,4 +6,4 @@
 
 ## 自架部署（Linux / vSphere / Cisco / AWS）
 
-除了 GitHub Pages，也可以把字卡部署在自己的 Ubuntu 伺服器（vSphere VM），AWS EC2，並用 Cisco Packet Tracer 規劃內網、用 Python 分析流量。詳見 [deploy/README.md](deploy/README.md)。
+除了 GitHub Pages，也可以把字卡部署在自己的 Ubuntu 伺服器（vSphere VM）或 AWS EC2，並用 Cisco Packet Tracer 規劃內網、用 Python 分析流量。詳見 [deploy/README.md](deploy/README.md)。
