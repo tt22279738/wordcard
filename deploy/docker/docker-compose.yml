@@ -1,0 +1,13 @@
+# 用法（在 deploy/docker 資料夾內）：
+#   docker compose up -d --build
+# 然後開啟 http://<VM 的 IP>:8080
+services:
+  wordcard:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    image: wordcard:latest
+    container_name: wordcard
+    ports:
+      - "8080:80"
+    restart: unless-stopped

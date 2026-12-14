@@ -1,0 +1,79 @@
+! ===== R1（Cisco 2911）：Router-on-a-stick + DHCP + NAT + ACL =====
+! 在 Packet Tracer 的 R1 → CLI 依序貼上
+enable
+configure terminal
+hostname R1
+no ip domain-lookup
+enable secret class
+line console 0
+ password cisco
+ login
+ exit
+service password-encryption
+banner motd #Wordcard Lab - Authorized access only#
+
+! --- 對 SW1 的 trunk，用子介面切 VLAN ---
+interface GigabitEthernet0/0
+ no shutdown
+ exit
+interface GigabitEthernet0/0.10
+ description VLAN10-Clients
+ encapsulation dot1Q 10
+ ip address 192.168.10.1 255.255.255.0
+ ip nat inside
+ exit
+interface GigabitEthernet0/0.20
+ description VLAN20-Servers
+ encapsulation dot1Q 20
+ ip address 192.168.20.1 255.255.255.0
+ ip nat inside
+ exit
+interface GigabitEthernet0/0.99
+ description VLAN99-Management
+ encapsulation dot1Q 99
+ ip address 192.168.99.1 255.255.255.0
+ exit
+
+! --- 對外（模擬 ISP / 網際網路，Firebase 在這一端）---
+interface GigabitEthernet0/1
+ description To-ISP
+ ip address 203.0.113.2 255.255.255.252
+ ip nat outside
+ no shutdown
+ exit
+ip route 0.0.0.0 0.0.0.0 203.0.113.1
+
+! --- DHCP：只發給 VLAN10 使用者，DNS 指向內部 DNS 伺服器 ---
+ip dhcp excluded-address 192.168.10.1 192.168.10.10
+ip dhcp pool VLAN10
+ network 192.168.10.0 255.255.255.0
+ default-router 192.168.10.1
+ dns-server 192.168.20.20
+ exit
+
+! --- NAT：內網上網（瀏覽器要連 Firebase）---
+access-list 1 permit 192.168.10.0 0.0.0.255
+access-list 1 permit 192.168.20.0 0.0.0.255
+ip nat inside source list 1 interface GigabitEthernet0/1 overload
+
+! --- ACL：使用者只能用 HTTP/HTTPS 連字卡伺服器、用 DNS 查詢 ---
+ip access-list extended TO-SERVERS
+ remark 字卡網站
+ permit tcp 192.168.10.0 0.0.0.255 host 192.168.20.10 eq www
+ permit tcp 192.168.10.0 0.0.0.255 host 192.168.20.10 eq 443
+ remark DNS
+ permit udp 192.168.10.0 0.0.0.255 host 192.168.20.20 eq domain
+ remark 管理網段可以 SSH 進伺服器
+ permit tcp 192.168.99.0 0.0.0.255 192.168.20.0 0.0.0.255 eq 22
+ remark 伺服器對外連線的回應封包
+ permit tcp any 192.168.20.0 0.0.0.255 established
+ permit udp any eq domain 192.168.20.0 0.0.0.255
+ permit icmp any 192.168.20.0 0.0.0.255 echo-reply
+ deny ip any any
+ exit
+interface GigabitEthernet0/0.20
+ ip access-group TO-SERVERS out
+ exit
+
+end
+write memory
