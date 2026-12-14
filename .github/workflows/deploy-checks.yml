@@ -1,0 +1,98 @@
+name: 部署檢測
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    name: 靜態檢查（Shell / CloudFormation / Python / Cisco）
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: ShellCheck 檢查部署腳本
+        run: shellcheck deploy/linux/*.sh
+
+      - name: cfn-lint 檢查 AWS CloudFormation 範本
+        run: |
+          pip install --quiet cfn-lint
+          cfn-lint deploy/aws/wordcard-ec2.yaml
+
+      - name: Python 流量分析單元測試
+        run: python -m unittest -v deploy/ops/test_log_report.py
+
+      - name: Cisco 設定一致性檢查
+        run: python deploy/cisco/check_cisco.py
+
+  linux:
+    name: Linux 實機部署（setup.sh + verify.sh）
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 執行 setup.sh（使用這次提交的程式檔）
+        run: sudo WORDCARD_SRC="$GITHUB_WORKSPACE" bash deploy/linux/setup.sh wordcard.lab
+
+      - name: 部署後檢查 verify.sh
+        run: sudo bash deploy/linux/verify.sh wordcard.lab
+
+      - name: 健康檢查腳本
+        run: sudo bash deploy/linux/healthcheck.sh | tee /dev/stderr | grep -q OK
+
+      - name: 用真實存取紀錄跑流量分析
+        run: |
+          code=0
+          sudo python3 deploy/ops/log_report.py /var/log/nginx/wordcard_access.log || code=$?
+          # 0 = 正常，2 = 偵測到異常（測試流量很少，兩者都算程式正常運作）
+          [ "$code" -eq 0 ] || [ "$code" -eq 2 ]
+
+      - name: 失敗時印出 nginx 紀錄
+        if: failure()
+        run: |
+          sudo tail -n 50 /var/log/nginx/error.log /var/log/nginx/wordcard_error.log || true
+          sudo ufw status verbose || true
+
+  docker:
+    name: Docker 映像建置與啟動
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 建置映像
+        run: docker build -f deploy/docker/Dockerfile -t wordcard:ci .
+
+      - name: 啟動容器並等待健康
+        run: |
+          docker run -d --name wordcard -p 8080:80 wordcard:ci
+          for i in $(seq 45); do
+            status="$(docker inspect -f '{{.State.Health.Status}}' wordcard)"
+            echo "health: $status"
+            [ "$status" = healthy ] && exit 0
+            sleep 2
+          done
+          docker logs wordcard
+          exit 1
+
+      - name: 檢查網頁內容
+        run: |
+          set -e
+          curl -fsS http://127.0.0.1:8080/healthz | grep -q ok
+          curl -fsS http://127.0.0.1:8080/ | grep -q '<title>字卡</title>'
+          for f in app.js style.css manifest.json; do curl -fsS -o /dev/null "http://127.0.0.1:8080/$f"; done
+          curl -fsSI http://127.0.0.1:8080/manifest.json | grep -qi 'content-type: application/manifest+json'
+          # 部署腳本不能被打包進映像
+          docker exec wordcard sh -c '! ls /usr/share/nginx/html | grep -q deploy'
+          echo "Docker 檢查全部通過"
+
+      - name: 停止容器
+        if: always()
+        run: docker rm -f wordcard || true
