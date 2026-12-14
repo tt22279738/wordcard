@@ -73,4 +73,4 @@ IP="$(hostname -I | awk '{print $1}')"
 echo
 echo "完成！請在電腦的 hosts 檔加入：$IP  $DOMAIN"
 echo "然後用瀏覽器開啟 https://$DOMAIN （自簽憑證需按「繼續前往」）"
-echo "別忘了到 Firebase Console → Authentication → Settings → 授權網域 加入 $DOMAIN"
+echo "建議到 Firebase Console → Authentication → Settings → 授權網域 加入 $DOMAIN"

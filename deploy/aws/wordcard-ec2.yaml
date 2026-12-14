@@ -1,0 +1,119 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  字卡 (wordcard) 部署在 AWS EC2：Ubuntu 24.04 + nginx，
+  安全群組只開 22/80/443，CloudWatch 警報監控 CPU 與狀態檢查並自動復原。
+
+Parameters:
+  KeyName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Description: 用來 SSH 登入的金鑰對名稱
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues: [t2.micro, t3.micro, t3.small]
+    Description: t2.micro / t3.micro 在免費方案內
+  SSHAllowedCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: 允許 SSH 的來源（建議改成自己的 IP，例如 1.2.3.4/32）
+  DomainName:
+    Type: String
+    Default: wordcard.lab
+    Description: 網站名稱（自簽憑證的 CN）
+  AlarmEmail:
+    Type: String
+    Default: ""
+    Description: 警報通知信箱（留空就不寄信）
+  UbuntuAmi:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+
+Conditions:
+  HasEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+
+Resources:
+  WebSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: wordcard web - SSH/HTTP/HTTPS only
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: !Ref SSHAllowedCidr }
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+      Tags:
+        - { Key: Name, Value: wordcard-sg }
+
+  WebInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref UbuntuAmi
+      InstanceType: !Ref InstanceType
+      KeyName: !Ref KeyName
+      SecurityGroupIds: [!GetAtt WebSecurityGroup.GroupId]
+      Monitoring: false
+      Tags:
+        - { Key: Name, Value: wordcard-web01 }
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -eux
+          apt-get update
+          apt-get install -y git
+          git clone --depth 1 https://github.com/tt22279738/wordcard.git /opt/wordcard
+          bash /opt/wordcard/deploy/linux/setup.sh ${DomainName}
+
+  WebEIP:
+    Type: AWS::EC2::EIP
+    Properties:
+      InstanceId: !Ref WebInstance
+      Tags:
+        - { Key: Name, Value: wordcard-eip }
+
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasEmail
+    Properties:
+      Subscription:
+        - { Protocol: email, Endpoint: !Ref AlarmEmail }
+
+  CpuHighAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: wordcard-cpu-high
+      AlarmDescription: 字卡伺服器 CPU 連續 10 分鐘超過 80%
+      Namespace: AWS/EC2
+      MetricName: CPUUtilization
+      Dimensions: [{ Name: InstanceId, Value: !Ref WebInstance }]
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      AlarmActions: !If [HasEmail, [!Ref AlarmTopic], !Ref "AWS::NoValue"]
+
+  StatusCheckAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: wordcard-system-check-failed
+      AlarmDescription: 主機硬體故障時自動把 EC2 搬到健康的主機上（auto recover）
+      Namespace: AWS/EC2
+      MetricName: StatusCheckFailed_System
+      Dimensions: [{ Name: InstanceId, Value: !Ref WebInstance }]
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      AlarmActions:
+        - !Sub arn:aws:automate:${AWS::Region}:ec2:recover
+        - !If [HasEmail, !Ref AlarmTopic, !Ref "AWS::NoValue"]
+
+Outputs:
+  PublicIP:
+    Description: 字卡伺服器的固定公有 IP
+    Value: !Ref WebEIP
+  WebsiteURL:
+    Description: 用瀏覽器開這個網址（自簽憑證會跳警告）
+    Value: !Sub https://${WebEIP}
+  SSHCommand:
+    Value: !Sub ssh -i ${KeyName}.pem ubuntu@${WebEIP}

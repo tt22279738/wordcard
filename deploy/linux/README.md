@@ -24,7 +24,7 @@ sudo bash setup.sh wordcard.lab
 
 開啟 `https://wordcard.lab`，自簽憑證會跳警告，按「進階 → 繼續前往」。
 
-> **Firebase 設定**：到 Firebase Console → Authentication → Settings → 授權網域，加入 `wordcard.lab`（或 VM 的 IP），否則登入可能被擋。
+> **Firebase 設定**：建議到 Firebase Console → Authentication → Settings → 授權網域 加入 `wordcard.lab`。目前的 Email／密碼登入通常不受影響，但之後若加上 Google 登入等第三方登入，就一定要加。
 
 ## 常用指令（報告可截圖）
 
